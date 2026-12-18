@@ -68,6 +68,8 @@ python -m wattspy guess --site youtube --defense buffer   # même chose avec la 
 python -m wattspy experiments                     # régénère toutes les figures + docs/results.json
 ```
 
+> 🪟 **Sous Windows**, si `pip` ou `python` ne sont pas reconnus, utilise le lanceur `py` : `py -m pip install -r requirements.txt`, puis `py -m wattspy ...`. Si `py` n'existe pas non plus, installe Python depuis [python.org](https://www.python.org/downloads/) en cochant « Add python.exe to PATH ».
+
 Options utiles pour `simulate` et `guess` : `--fs` (fréquence du capteur), `--battery 0.5`, `--network lte`, `--defense noise|buffer`.
 
 ## 🔬 Comment marche le simulateur
