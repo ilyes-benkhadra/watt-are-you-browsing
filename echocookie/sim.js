@@ -59,3 +59,93 @@ export class MicSim {
     return out;
   }
 }
+
+// ============================================================================
+//  Reconstruction : pièce rectangulaire 3D + réseau de micros (vérité terrain)
+// ============================================================================
+// Modèle image-source d'ordre 1 : 6 surfaces (4 murs + sol + plafond).
+// Chaque surface = une image-miroir du haut-parleur ; l'écho arrive de sa
+// direction. Les micros, écartés de quelques cm, voient des délais légèrement
+// différents (TDOA) -> c'est ça qui donne l'angle.
+
+export function rot2(a) { const c = Math.cos(a), s = Math.sin(a); return (x, y) => [c * x - s * y, s * x + c * y]; }
+
+// Géométrie de micros courante sur un portable : barrette horizontale.
+export const MIC_ARRAYS = {
+  linear2: [[-0.075, 0, 0], [0.075, 0, 0]],                         // 2 micros, 15 cm
+  linear4: [[-0.11, 0, 0], [-0.037, 0, 0], [0.037, 0, 0], [0.11, 0, 0]], // 4 micros, 22 cm
+  square4: [[-0.08, -0.06, 0], [0.08, -0.06, 0], [-0.08, 0.06, 0], [0.08, 0.06, 0]],
+};
+
+// room: { W, L, H, refl? }  device: { x, y, z, yaw }
+export function makeRectRoom(W, L, H, { reflect = 0.55 } = {}) { return { W, L, H, reflect }; }
+
+export function imageSources(room, dev) {
+  const { W, L, H } = room, { x, y, z } = dev;
+  // [position monde 3D, type, gain relatif] ; ordre 1 uniquement
+  return [
+    { p: [-x, y, z], kind: 'wall', tag: 'x0' },
+    { p: [2 * W - x, y, z], kind: 'wall', tag: 'xW' },
+    { p: [x, -y, z], kind: 'wall', tag: 'y0' },
+    { p: [x, 2 * L - y, z], kind: 'wall', tag: 'yL' },
+    { p: [x, y, -z], kind: 'floor', tag: 'floor' },
+    { p: [x, y, 2 * H - z], kind: 'ceil', tag: 'ceil' },
+  ];
+}
+
+// Vérité terrain, en repère APPAREIL (ce que la reconstruction doit retrouver).
+// Pour chaque surface : distance perpendiculaire (= range attendu) et azimut.
+export function groundTruth(room, dev, micGeom = MIC_ARRAYS.linear4) {
+  const srcs = imageSources(room, dev), spk = [dev.x, dev.y, dev.z];
+  const inv = rot2(-dev.yaw);
+  return srcs.map((s) => {
+    const dx = s.p[0] - dev.x, dy = s.p[1] - dev.y, dz = s.p[2] - dev.z;
+    const [lx, ly] = inv(dx, dy);               // repère appareil (yaw retiré)
+    const range = Math.hypot(dx, dy, dz) / 2;   // distance perpendiculaire à la surface
+    const az = Math.atan2(ly, lx);              // azimut vrai
+    const horiz = Math.hypot(dx, dy) / Math.hypot(dx, dy, dz); // 1=mural, ~0=sol/plafond
+    return { tag: s.tag, kind: s.kind, range, az, horiz };
+  });
+}
+
+export class ArrayMicSim {
+  constructor(fs, N, chirp, room, dev, { micGeom = MIC_ARRAYS.linear4, noise = 0.004, latency = 1000, seed = 1 } = {}) {
+    Object.assign(this, { fs, N, room, dev, noise, latency });
+    this.M = micGeom.length; this.r = rng(seed);
+    const R = rot2(dev.yaw);
+    this.spk = [dev.x, dev.y, dev.z];
+    this.mics = micGeom.map(([mx, my, mz]) => { const [wx, wy] = R(mx, my); return [dev.x + wx, dev.y + wy, dev.z + mz]; });
+    this.cr = new Float64Array(N); this.ci = new Float64Array(N); this.cr.set(chirp); fft(this.cr, this.ci);
+    this.t = 0;
+  }
+  // Rend M blocs (un par micro) pour un ping.
+  next() {
+    const { N, fs, room, dev } = this, lat = this.latency / fs;
+    const srcs = [{ p: this.spk, kind: 'direct', g: 2 }];
+    for (const s of imageSources(room, dev)) {
+      const refl = s.kind === 'wall' ? room.reflect : s.kind === 'floor' ? 0.5 : 0.45;
+      srcs.push({ p: s.p, kind: s.kind, g: refl });
+    }
+    const out = [];
+    for (let m = 0; m < this.M; m++) {
+      const mic = this.mics[m], re = new Float64Array(N), im = new Float64Array(N);
+      const dref = dist(mic, this.spk) / 343; // trajet direct de ce micro
+      for (let k = 0; k < N; k++) {
+        const f = (k <= N / 2 ? k : k - N) * fs / N;
+        let hr = 0, hi = 0;
+        for (const s of srcs) {
+          const d = dist(mic, s.p) / 343 + lat, g = s.kind === 'direct' ? s.g : s.g / Math.max(dist(mic, s.p), 0.5);
+          const ph = -2 * Math.PI * f * d; hr += g * Math.cos(ph); hi += g * Math.sin(ph);
+        }
+        re[k] = this.cr[k] * hr - this.ci[k] * hi; im[k] = this.cr[k] * hi + this.ci[k] * hr;
+      }
+      fft(re, im, true);
+      const sig = new Float32Array(N);
+      for (let i = 0; i < N; i++) sig[i] = re[i] + gauss(this.r) * this.noise;
+      out.push(sig);
+    }
+    this.t++;
+    return out; // [Float32Array x M]
+  }
+}
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

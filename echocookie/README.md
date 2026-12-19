@@ -4,10 +4,13 @@ Une simple page web joue un **chirp ultrason inaudible (18–20,5 kHz)** dans le
 
 1. **Une empreinte acoustique de la pièce** qui sert de *cookie* : le site **reconnaît ta chambre** à la prochaine visite, même en navigation privée, avec un VPN ou depuis un autre navigateur, parce que l'empreinte est stockée côté serveur.
 2. **Qui bouge dans la pièce**, en croisant le sonar (il voit les corps) avec le Bluetooth (il voit les téléphones) : on repère même **une personne qui n'a aucun appareil sur elle**.
+3. **Le plan de la pièce** : avec le réseau de micros du portable, on reconstruit la forme au sol et la hauteur sous plafond — un vrai plan, pas juste des distances.
 
 Tout tourne dans le navigateur avec la Web Audio API, **sans aucune dépendance**.
 
 ![démo](demo.gif)
+
+![plan reconstruit](plan-demo.gif)
 
 ## Pourquoi ce n'est pas un énième sonar web
 
@@ -23,6 +26,33 @@ node server.js          # puis http://localhost:8080
 
 Démo « super-cookie » : enregistre une pièce, puis rouvre `http://localhost:8080` dans une **fenêtre privée** → le serveur te reconnaît quand même.
 
+Démo « plan de la pièce » : ouvre **`http://localhost:8080/plan.html`**, clique **Scanner**. En simulation, le plan reconstruit (vert) se superpose à la vraie pièce (pointillés) ; tu peux changer les dimensions, la position du PC et le type de réseau de micros.
+
+## Reconstruire le plan de la pièce
+
+À partir du même setup (haut-parleurs + micros du PC), on reconstruit la **forme de la pièce**, pas seulement les distances :
+
+1. **Distance de chaque surface** : filtre adapté sur le chirp → réponse impulsionnelle → les pics sont les murs, le sol, le plafond (résolution ~7 cm avec 2,5 kHz de bande).
+2. **Angle de chaque écho** : les micros du portable sont écartés de quelques cm ; on aligne tous les micros sur une **référence commune** puis on localise le pic de chaque écho au **sous-échantillon** sur chacun → le décalage entre micros (TDOA) donne la direction d'arrivée (DOA). Large bande → pas de repliement spatial, contrairement à la phase d'une porteuse.
+3. **Plan au sol** : chaque écho (distance + angle) est un mur → la pièce est l'**intersection des demi-plans** « en deçà de chaque mur » (méthode convexe type [Dokmanić et al. 2013, *Acoustic echoes reveal room shape*](https://www.pnas.org/doi/10.1073/pnas.1221464110)).
+4. **Hauteur / 3D** : les échos du sol et du plafond arrivent de la verticale (angle horizontal ≈ 0) ; leurs deux distances s'additionnent = **hauteur sous plafond** → le plan 2D est extrudé en boîte 3D.
+
+### Résultats (simulés, boucle fermée)
+
+`node test-recon.mjs` reconstruit des pièces dont on connaît la vraie géométrie :
+
+- **23/24 pièces** entièrement reconstruites (4 murs, plan fermé) ;
+- distance aux murs : **médiane 5 cm** ;
+- angle des murs : **médiane 0°**, 90ᵉ pct 3° ;
+- surface : **~4 % d'écart** ; hauteur sous plafond : **~9 cm d'écart**.
+
+### Limites physiques (pas de promesse en l'air)
+
+- **Il faut au moins 2 micros, et non alignés pour un plan complet.** Un seul micro ne donne aucune direction (juste les distances, un « radar » 1D). Deux micros alignés — cas fréquent sur un portable — ne lèvent pas l'ambiguïté avant/arrière (on obtient un cône, pas un point) : la page le signale et montre un plan partiel.
+- **Le navigateur n'expose pas toujours plusieurs canaux micro.** Beaucoup d'OS pré-mixent en mono. La page affiche le nombre de canaux réellement fournis et dégrade proprement.
+- **Deux surfaces à la même distance sont indiscernables** depuis une seule position (un mur pile à la distance du plafond, ou un PC au centre d'une pièce carrée). C'est une limite d'un sonar mono-position, documentée et testée.
+- **3D complète : non.** On livre honnêtement un plan 2D au sol + une hauteur (boîte extrudée), pas un maillage 3D détaillé, hors de portée d'un portable.
+
 ## Le scénario d'attaque
 
 La victime croit faire un banal **test micro avant une visio**. En réalité la page sonde la pièce en continu. C'est la partie la plus réaliste : il suffit d'un prétexte qui justifie l'accès micro.
@@ -33,8 +63,10 @@ La victime croit faire un banal **test micro avant une visio**. En réalité la 
 |---|---|
 | Chirp, FFT, filtre adapté, alignement sur le trajet direct, empreinte, détection de mouvement, fusion BLE | [`sonar-core.js`](sonar-core.js) |
 | Pièces virtuelles + simulateur de micro (échos murs/meubles + personnes + bruit) | [`sim.js`](sim.js) |
-| Page de démo | [`index.html`](index.html) / [`app.js`](app.js) |
-| Serveur « traceur » (sert la page + garde les empreintes) | [`server.js`](server.js) |
+| Reconstruction du plan : GCC-PHAT, DOA par écho, intersection de demi-plans, hauteur | [`recon.js`](recon.js) |
+| Page de démo (cookie + mouvement) | [`index.html`](index.html) / [`app.js`](app.js) |
+| Page de démo (plan de la pièce) | [`plan.html`](plan.html) / [`plan.js`](plan.js) |
+| Serveur « traceur » (sert les pages + garde les empreintes) | [`server.js`](server.js) |
 
 - **Empreinte** : le profil d'écho moyen (0,25–4 m) est lissé, découpé en 64 cases log et centré-réduit. Comparaison par corrélation de Pearson tolérante à ±2 cases (le PC peut être reposé un peu ailleurs).
 - **Mouvement** : un fond complexe lent est soustrait ; tout ce qui change de phase/amplitude est quelqu'un qui bouge. Les pics donnent la distance au PC.
@@ -54,10 +86,13 @@ Pensé pour se brancher sur un projet de scan BLE séparé. Importe un JSON :
 ## Tests
 
 ```bash
-node test.mjs
+node test.mjs          # cookie + mouvement + fusion BLE
+node test-recon.mjs    # reconstruction du plan
 ```
 
-Sur 8 pièces × 15 revisites (volume, latence, PC déplacé de quelques cm) : **120/120 pièces reconnues, 0 faux positif sur 840 comparaisons**, les deux personnes détectées et correctement fusionnées, et **0 fausse cible dans une pièce vide**.
+`test.mjs` — sur 8 pièces × 15 revisites (volume, latence, PC déplacé de quelques cm) : **120/120 pièces reconnues, 0 faux positif sur 840 comparaisons**, les deux personnes détectées et correctement fusionnées, et **0 fausse cible dans une pièce vide**.
+
+`test-recon.mjs` — reconstruction en boucle fermée : **23/24 pièces** entièrement reconstruites, distance aux murs **médiane 5 cm**, angle **médian 0°**, surface **~4 %**, hauteur **~9 cm** ; plus les cas limites (surfaces confondues, 1 seul micro).
 
 ## Limites (honnête)
 
