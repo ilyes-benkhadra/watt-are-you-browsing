@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoCookie : ta pièce est un traceur</title>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#2d333b; --txt:#e6edf3; --dim:#8b949e; --acc:#3fb950; --warn:#f0883e; --red:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header .dim { color:var(--dim); }
+  main { display:grid; grid-template-columns: 320px 1fr; gap:16px; padding:16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  h2 { font-size:14px; margin:0 0 10px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+  button, select, input { font:inherit; color:var(--txt); background:#21262d; border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  button.primary { background:#238636; border-color:#2ea043; }
+  button:disabled { opacity:.5; }
+  canvas { width:100%; background:#0b0e13; border-radius:6px; display:block; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .big { font-size:22px; font-weight:600; }
+  .ok { color:var(--acc); } .warn { color:var(--warn); } .bad { color:var(--red); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width: 1200px) { .grid2 { grid-template-columns:1fr; } }
+  ul { margin:6px 0; padding-left:18px; } li { margin:3px 0; }
+  .meter { height:12px; background:#0b0e13; border-radius:6px; overflow:hidden; }
+  .meter > div { height:100%; width:0; background:var(--acc); transition:width .1s; }
+  small, .dim { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🦇 EchoCookie</h1>
+  <span class="dim">Un site qui reconnaît ta pièce à son écho ultrason, et qui voit qui bouge dedans.</span>
+  <span style="flex:1"></span>
+  <label>Source <select id="mode"><option value="sim">Simulation</option><option value="mic">Micro réel</option></select></label>
+  <button id="start" class="primary">Démarrer</button>
+  <button id="stop" disabled>Stop</button>
+</header>
+<main>
+  <!-- Ce que voit la victime : un banal test micro -->
+  <section>
+    <h2>Ce que voit la victime</h2>
+    <p><b>Test micro avant ta visio</b><br><small>Parle pour vérifier que ton micro marche.</small></p>
+    <div class="meter"><div id="vu"></div></div>
+    <p class="dim" style="margin-top:14px">Rien d'audible : le site joue un « chirp » de 18 à 20,5 kHz en boucle, au-dessus de ce que la plupart des adultes entendent.</p>
+    <div id="simopts">
+      <h2 style="margin-top:18px">Scène simulée</h2>
+      <div class="row"><label>Pièce <select id="simroom"></select></label></div>
+      <div class="row"><label><input type="checkbox" id="p1" checked> Alice bouge vers 1,3 m (avec iPhone)</label></div>
+      <div class="row"><label><input type="checkbox" id="p2" checked> Bob bouge vers 2,7 m (sans téléphone)</label></div>
+    </div>
+  </section>
+
+  <!-- Ce que voit le site -->
+  <div style="display:grid; gap:16px">
+    <div class="grid2">
+      <section>
+        <h2>Empreinte de la pièce (cookie acoustique)</h2>
+        <div id="room" class="big dim">en attente…</div>
+        <div id="roomdetail" class="dim"></div>
+        <div class="row">
+          <input id="roomname" placeholder="Nom de la pièce" size="16">
+          <button id="enroll" disabled>Enregistrer cette pièce</button>
+        </div>
+        <small id="dbinfo"></small>
+      </section>
+      <section>
+        <h2>Qui est dans la pièce (sonar + Bluetooth)</h2>
+        <ul id="people"><li class="dim">en attente…</li></ul>
+        <div class="row">
+          <label><button id="blefile">Importer un scan Bluetooth (JSON)</button><input type="file" id="blefileinput" accept=".json" hidden></label>
+          <button id="blescan">Scanner (Web Bluetooth)</button>
+        </div>
+        <small id="bleinfo" class="dim"></small>
+      </section>
+    </div>
+    <section>
+      <h2>Profil d'écho (distance au PC)</h2>
+      <canvas id="profile" width="1200" height="180"></canvas>
+      <h2 style="margin-top:12px">Mouvement dans le temps (chaque ligne = 1 ping, ~85 ms)</h2>
+      <canvas id="water" width="1200" height="220"></canvas>
+      <small>Axe horizontal : 0 à 5 m. Les murs et meubles font les pics fixes ; une personne qui bouge laisse une trace claire.</small>
+    </section>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

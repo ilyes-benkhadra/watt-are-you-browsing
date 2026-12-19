@@ -144,3 +144,7 @@ Projet pédagogique de sécurité. **Uniquement sur tes propres appareils.** Mes
 ## Licence
 
 MIT
+
+## 🦇 Autre projet dans ce dépôt
+
+[**EchoCookie**](echocookie/) : une page web qui reconnaît ta pièce à son écho ultrason (super-cookie acoustique) et repère qui bouge dedans en croisant sonar et Bluetooth.
