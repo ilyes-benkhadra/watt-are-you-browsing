@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoCookie — plan de la pièce par sonar</title>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#2d333b; --txt:#e6edf3; --dim:#8b949e; --acc:#3fb950; --blue:#58a6ff; --warn:#f0883e; --red:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; } .dim { color:var(--dim); }
+  main { display:grid; grid-template-columns:300px 1fr; gap:16px; padding:16px; }
+  @media (max-width:900px){ main{ grid-template-columns:1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  h2 { font-size:13px; margin:0 0 10px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+  button,select,input { font:inherit; color:var(--txt); background:#21262d; border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  button.primary { background:#238636; border-color:#2ea043; } button:disabled{ opacity:.5; }
+  canvas { width:100%; background:#0b0e13; border-radius:8px; display:block; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  label.f { display:flex; flex-direction:column; gap:2px; font-size:13px; color:var(--dim); }
+  label.f input { width:70px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; } @media (max-width:1100px){ .grid2{ grid-template-columns:1fr; } }
+  .kpi { font-size:22px; font-weight:600; } .ok{color:var(--acc)} .warn{color:var(--warn)} .bad{color:var(--red)}
+  ul{ margin:6px 0; padding-left:18px; } small{ color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>📐 EchoCookie — plan de la pièce</h1>
+  <span class="dim">Le PC sonde la pièce aux ultrasons et en reconstruit le plan au sol + la hauteur.</span>
+  <span style="flex:1"></span>
+  <label>Source <select id="mode"><option value="sim">Simulation</option><option value="mic">Micro réel</option></select></label>
+  <button id="run" class="primary">Scanner</button>
+</header>
+<main>
+  <section>
+    <h2>Pièce simulée</h2>
+    <div class="row">
+      <label class="f">Largeur (m)<input id="W" type="number" value="4.4" step="0.1"></label>
+      <label class="f">Longueur (m)<input id="L" type="number" value="5.2" step="0.1"></label>
+      <label class="f">Hauteur (m)<input id="H" type="number" value="2.7" step="0.1"></label>
+    </div>
+    <div class="row">
+      <label class="f">PC x (m)<input id="dx" type="number" value="0.72" step="0.1"></label>
+      <label class="f">PC y (m)<input id="dy" type="number" value="2.0" step="0.1"></label>
+      <label class="f">PC z (m)<input id="dz" type="number" value="1.14" step="0.05"></label>
+    </div>
+    <div class="row">
+      <label>Micros <select id="array">
+        <option value="square4">4 micros en 2D (idéal)</option>
+        <option value="linear4">4 micros alignés</option>
+        <option value="linear2">2 micros alignés (portable courant)</option>
+      </select></label>
+    </div>
+    <p><small>En simulation, la vraie pièce est tracée en pointillés pour comparer. Un réseau <b>aligné</b> ne lève pas l'ambiguïté avant/arrière : c'est une vraie limite physique.</small></p>
+    <h2 style="margin-top:16px">Mesures</h2>
+    <div id="area" class="kpi dim">—</div>
+    <div id="dims" class="dim"></div>
+    <div id="height" class="kpi dim" style="margin-top:8px">—</div>
+    <ul id="walls"></ul>
+    <small id="status"></small>
+  </section>
+  <div style="display:grid; gap:16px">
+    <div class="grid2">
+      <section><h2>Plan au sol reconstruit (vue de dessus)</h2><canvas id="plan" width="700" height="700"></canvas></section>
+      <section><h2>Maquette 3D (plan extrudé à la hauteur estimée)</h2><canvas id="iso" width="700" height="700"></canvas></section>
+    </div>
+    <section><h2>Profil d'écho (distance au PC, moyenné sur les micros)</h2><canvas id="profile" width="1200" height="160"></canvas>
+      <small>Chaque pic = une surface. L'angle de chaque écho (donc le plan) vient du décalage entre micros.</small></section>
+  </div>
+</main>
+<script type="module" src="plan.js"></script>
+</body>
+</html>
