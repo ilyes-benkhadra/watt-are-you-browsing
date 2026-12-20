@@ -109,8 +109,8 @@ export function groundTruth(room, dev, micGeom = MIC_ARRAYS.linear4) {
 }
 
 export class ArrayMicSim {
-  constructor(fs, N, chirp, room, dev, { micGeom = MIC_ARRAYS.linear4, noise = 0.004, latency = 1000, seed = 1 } = {}) {
-    Object.assign(this, { fs, N, room, dev, noise, latency });
+  constructor(fs, N, chirp, room, dev, { micGeom = MIC_ARRAYS.linear4, noise = 0.004, latency = 1000, seed = 1, objects = [] } = {}) {
+    Object.assign(this, { fs, N, room, dev, noise, latency, objects });
     this.M = micGeom.length; this.r = rng(seed);
     const R = rot2(dev.yaw);
     this.spk = [dev.x, dev.y, dev.z];
@@ -121,20 +121,27 @@ export class ArrayMicSim {
   // Rend M blocs (un par micro) pour un ping.
   next() {
     const { N, fs, room, dev } = this, lat = this.latency / fs;
+    // image-sources (murs/sol/plafond) : délai = dist(micro, image)
     const srcs = [{ p: this.spk, kind: 'direct', g: 2 }];
     for (const s of imageSources(room, dev)) {
       const refl = s.kind === 'wall' ? room.reflect : s.kind === 'floor' ? 0.5 : 0.45;
       srcs.push({ p: s.p, kind: s.kind, g: refl });
     }
+    // objets internes : réflecteur ponctuel, délai = dist(hp,obj)+dist(obj,micro)
+    const objs = this.objects.map((o) => ({ pos: [o.x, o.y, o.z ?? dev.z], size: o.size ?? 0.3 }));
     const out = [];
     for (let m = 0; m < this.M; m++) {
       const mic = this.mics[m], re = new Float64Array(N), im = new Float64Array(N);
-      const dref = dist(mic, this.spk) / 343; // trajet direct de ce micro
       for (let k = 0; k < N; k++) {
         const f = (k <= N / 2 ? k : k - N) * fs / N;
         let hr = 0, hi = 0;
         for (const s of srcs) {
           const d = dist(mic, s.p) / 343 + lat, g = s.kind === 'direct' ? s.g : s.g / Math.max(dist(mic, s.p), 0.5);
+          const ph = -2 * Math.PI * f * d; hr += g * Math.cos(ph); hi += g * Math.sin(ph);
+        }
+        for (const o of objs) {
+          const path = dist(this.spk, o.pos) + dist(mic, o.pos), d = path / 343 + lat;
+          const g = (o.size * room.reflect) / Math.max(path * path / 4, 0.3);
           const ph = -2 * Math.PI * f * d; hr += g * Math.cos(ph); hi += g * Math.sin(ph);
         }
         re[k] = this.cr[k] * hr - this.ci[k] * hi; im[k] = this.cr[k] * hi + this.ci[k] * hr;
@@ -149,3 +156,13 @@ export class ArrayMicSim {
   }
 }
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+// Vérité terrain des objets, en repère APPAREIL : distance + azimut attendus.
+export function groundTruthObjects(dev, objects) {
+  const inv = rot2(-dev.yaw);
+  return objects.map((o) => {
+    const dx = o.x - dev.x, dy = o.y - dev.y, dz = (o.z ?? dev.z) - dev.z;
+    const [lx, ly] = inv(dx, dy);
+    return { range: Math.hypot(dx, dy, dz), az: Math.atan2(ly, lx), size: o.size ?? 0.3 };
+  });
+}

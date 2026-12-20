@@ -1,16 +1,25 @@
-# 🦇 EchoCookie — ta pièce est un traceur
+# 🛰️ EchoCookie — scanner une pièce au son, sans y entrer
 
-Une simple page web joue un **chirp ultrason inaudible (18–20,5 kHz)** dans les haut-parleurs du PC, écoute l'écho au micro, et en tire deux choses :
+Une page web joue un **chirp ultrason inaudible (18–20,5 kHz)** dans les haut-parleurs du PC, écoute l'écho au micro, mesure le **temps de retour** des ondes → des distances, et en reconstruit la pièce.
 
-1. **Une empreinte acoustique de la pièce** qui sert de *cookie* : le site **reconnaît ta chambre** à la prochaine visite, même en navigation privée, avec un VPN ou depuis un autre navigateur, parce que l'empreinte est stockée côté serveur.
-2. **Qui bouge dans la pièce**, en croisant le sonar (il voit les corps) avec le Bluetooth (il voit les téléphones) : on repère même **une personne qui n'a aucun appareil sur elle**.
-3. **Le plan de la pièce** : avec le réseau de micros du portable, on reconstruit la forme au sol et la hauteur sous plafond — un vrai plan, pas juste des distances.
+> « Sans y entrer » = l'attaquant n'est pas dans la pièce, mais **le capteur, c'est le PC de la victime** : ses haut-parleurs émettent, ses micros écoutent, et l'attaquant regarde le flux **en temps réel, à distance**. Ce n'est pas du radar à travers les murs depuis l'extérieur.
+
+Le produit principal, c'est la **scène live** :
+
+🛰️ **Suivre en temps réel ce qui bouge dans la pièce** — une vue radar (vue de dessus) qui suit les personnes qui se déplacent, comme un sonar de film de SF.
+
+![scène live](live-demo.gif)
+
+Et deux briques autour du même capteur :
+
+- 📐 **Le plan de la pièce** : forme au sol + hauteur sous plafond, à partir du réseau de micros du portable.
+- 🦇 **La pièce comme super-cookie** (démo annexe) : le site reconnaît la pièce à son empreinte acoustique (survit au mode privé/VPN), et croise avec le Bluetooth pour repérer une personne sans appareil.
+
+![plan reconstruit](plan-demo.gif)
 
 Tout tourne dans le navigateur avec la Web Audio API, **sans aucune dépendance**.
 
-![démo](demo.gif)
-
-![plan reconstruit](plan-demo.gif)
+![démo cookie](demo.gif)
 
 ## Pourquoi ce n'est pas un énième sonar web
 
@@ -27,6 +36,26 @@ node server.js          # puis http://localhost:8080
 Démo « super-cookie » : enregistre une pièce, puis rouvre `http://localhost:8080` dans une **fenêtre privée** → le serveur te reconnaît quand même.
 
 Démo « plan de la pièce » : ouvre **`http://localhost:8080/plan.html`**, clique **Scanner**. En simulation, le plan reconstruit (vert) se superpose à la vraie pièce (pointillés) ; tu peux changer les dimensions, la position du PC et le type de réseau de micros.
+
+Démo « scène live » : ouvre **`http://localhost:8080/live.html`**, clique **Démarrer**. Vue radar temps réel ; en simulation, des personnes marchent et sont suivies en direct (blips + traînées).
+
+## Suivre la pièce en temps réel (le cœur du projet)
+
+Même capteur, mais en continu : à chaque ping, on soustrait le fond lent (murs, meubles immobiles) ; **ce qui change, c'est ce qui bouge** — une personne. Son **écho de mouvement** donne la distance, et le décalage entre micros donne l'angle → une **position**, suivie ping après ping avec association de pistes (traînées, identités persistantes).
+
+### Résultats (simulés, boucle fermée)
+
+`node test-live.mjs` — deux personnes marchent sur des trajets connus :
+
+- suivies **100 % du temps** ;
+- position : **erreur médiane 5–6 cm** ;
+- pièce vide : **0 fausse piste**.
+
+### Ce qui est réaliste sur un vrai portable (honnête)
+
+- **Les gens qui bougent → solide.** C'est le point fort : le mouvement se détache très bien du décor fixe.
+- **Leur angle dépend des micros.** 1 micro = distance du mouvement, pas d'angle. 2 micros alignés = angle avec ambiguïté avant/arrière. La page affiche le nombre de canaux réellement fournis par le navigateur.
+- **Les meubles fixes = dur en vrai** (échos faibles, nettoyés par l'OS) : nets en simulation, best-effort au micro réel.
 
 ## Reconstruire le plan de la pièce
 
@@ -63,10 +92,11 @@ La victime croit faire un banal **test micro avant une visio**. En réalité la 
 |---|---|
 | Chirp, FFT, filtre adapté, alignement sur le trajet direct, empreinte, détection de mouvement, fusion BLE | [`sonar-core.js`](sonar-core.js) |
 | Pièces virtuelles + simulateur de micro (échos murs/meubles + personnes + bruit) | [`sim.js`](sim.js) |
-| Reconstruction du plan : GCC-PHAT, DOA par écho, intersection de demi-plans, hauteur | [`recon.js`](recon.js) |
-| Page de démo (cookie + mouvement) | [`index.html`](index.html) / [`app.js`](app.js) |
-| Page de démo (plan de la pièce) | [`plan.html`](plan.html) / [`plan.js`](plan.js) |
-| Serveur « traceur » (sert les pages + garde les empreintes) | [`server.js`](server.js) |
+| Reconstruction du plan + objets + suivi temps réel (DOA, demi-plans, hauteur, `MultiMicTracker`) | [`recon.js`](recon.js) |
+| Page scène live (radar temps réel) | [`live.html`](live.html) / [`live.js`](live.js) |
+| Page plan de la pièce | [`plan.html`](plan.html) / [`plan.js`](plan.js) |
+| Page cookie + mouvement (annexe) | [`index.html`](index.html) / [`app.js`](app.js) |
+| Serveur (sert les pages + garde les empreintes) | [`server.js`](server.js) |
 
 - **Empreinte** : le profil d'écho moyen (0,25–4 m) est lissé, découpé en 64 cases log et centré-réduit. Comparaison par corrélation de Pearson tolérante à ±2 cases (le PC peut être reposé un peu ailleurs).
 - **Mouvement** : un fond complexe lent est soustrait ; tout ce qui change de phase/amplitude est quelqu'un qui bouge. Les pics donnent la distance au PC.
@@ -86,9 +116,12 @@ Pensé pour se brancher sur un projet de scan BLE séparé. Importe un JSON :
 ## Tests
 
 ```bash
-node test.mjs          # cookie + mouvement + fusion BLE
+node test-live.mjs     # suivi temps réel des personnes
 node test-recon.mjs    # reconstruction du plan
+node test.mjs          # cookie + mouvement + fusion BLE
 ```
+
+`test-live.mjs` — deux personnes suivies **100 % du temps**, position **médiane 5–6 cm**, **0 fausse piste** en pièce vide.
 
 `test.mjs` — sur 8 pièces × 15 revisites (volume, latence, PC déplacé de quelques cm) : **120/120 pièces reconnues, 0 faux positif sur 840 comparaisons**, les deux personnes détectées et correctement fusionnées, et **0 fausse cible dans une pièce vide**.
 

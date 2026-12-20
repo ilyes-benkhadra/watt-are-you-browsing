@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoCookie — scène live de la pièce</title>
+<style>
+  :root { --bg:#05080c; --panel:#0b1220; --line:#13233a; --txt:#cfe8ff; --dim:#5b7fa6; --cyan:#22d3ee; --green:#34d399; --red:#fb7185; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.02em; }
+  .dim { color:var(--dim); }
+  main { display:grid; grid-template-columns:1fr 280px; gap:16px; padding:16px; }
+  @media (max-width:860px){ main{ grid-template-columns:1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  h2 { font-size:12px; margin:0 0 8px; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; }
+  button,select { font:inherit; color:var(--txt); background:#10203a; border:1px solid var(--line); border-radius:7px; padding:7px 12px; }
+  button.primary { background:#0e7490; border-color:#22d3ee; color:#e0faff; } button:disabled{ opacity:.5; }
+  canvas { width:100%; background:radial-gradient(circle at 50% 50%, #081524, #05080c 70%); border-radius:10px; display:block; }
+  .kpi { font-size:26px; font-weight:700; color:var(--cyan); } .lbl{ color:var(--dim); font-size:12px; }
+  ul { list-style:none; margin:6px 0; padding:0; } li { padding:4px 0; border-bottom:1px solid #0e1b2e; }
+  .pill { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  small { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛰️ EchoCookie — scène live</h1>
+  <span class="dim">Le PC sonne la pièce aux ultrasons et suit en temps réel ce qui bouge dedans.</span>
+  <span style="flex:1"></span>
+  <label>Source <select id="mode"><option value="sim">Simulation</option><option value="mic">Micro réel</option></select></label>
+  <label>Scène <select id="scene"><option value="2">2 personnes</option><option value="1">1 personne</option><option value="3">3 personnes</option></select></label>
+  <button id="go" class="primary">Démarrer</button>
+  <button id="stop" disabled>Stop</button>
+</header>
+<main>
+  <section><canvas id="radar" width="900" height="900"></canvas></section>
+  <div style="display:grid; gap:16px; align-content:start">
+    <section>
+      <h2>Dans la pièce, maintenant</h2>
+      <div class="kpi" id="count">—</div><div class="lbl">personnes qui bougent</div>
+      <ul id="list"></ul>
+    </section>
+    <section>
+      <h2>Capteur</h2>
+      <div id="sensor" class="dim">en attente…</div>
+      <p style="margin-top:10px"><small id="note"></small></p>
+    </section>
+  </div>
+</main>
+<script type="module" src="live.js"></script>
+</body>
+</html>

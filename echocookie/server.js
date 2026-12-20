@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const dir = dirname(fileURLToPath(import.meta.url)), DB = join(dir, 'rooms-db.json');
 const PORT = process.env.PORT || 8080;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' };
-const STATIC = new Set(['/index.html', '/app.js', '/plan.html', '/plan.js', '/sonar-core.js', '/sim.js', '/recon.js']);
+const STATIC = new Set(['/index.html', '/app.js', '/plan.html', '/plan.js', '/live.html', '/live.js', '/sonar-core.js', '/sim.js', '/recon.js']);
 const load = async () => { try { return JSON.parse(await readFile(DB, 'utf8')); } catch { return []; } };
 
 http.createServer(async (req, res) => {

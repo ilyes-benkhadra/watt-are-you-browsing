@@ -123,18 +123,40 @@ function subBinPeak(env, bin, half, L) {
   return k + (den ? (0.5 * (y0 - y2)) / den : 0);
 }
 
-// ---------- Tout assembler : échos -> murs + hauteur ----------
+// ---------- Tout assembler : échos -> murs + objets + hauteur ----------
 export function reconstruct(irs, micGeom, fs, opts = {}) {
   const echoes = detectEchoes(irs, fs, opts);
-  const walls = [], vertical = [];
+  const horiz = [], vertical = [];
   for (const e of echoes) {
     const d = echoDoa(irs, micGeom, e.bin, fs, opts);
     if (!d) continue;
-    const rec = { range: e.range, az: d.az, horiz: d.horiz, strength: e.strength, ambiguous: d.ambiguous };
-    (d.horiz < 0.45 ? vertical : walls).push(rec);
+    const p = [e.range * Math.cos(d.az), e.range * Math.sin(d.az)];
+    const rec = { range: e.range, az: d.az, horiz: d.horiz, strength: e.strength, ambiguous: d.ambiguous, p };
+    (d.horiz < 0.45 ? vertical : horiz).push(rec);
+  }
+  // Mur vs objet : un MUR borne la pièce -> tous les autres réflecteurs sont de
+  // son côté proche (n·p ≤ d). Un OBJET interne a des réflecteurs au-delà (le mur
+  // derrière lui). On compte les « dépassements » : 0 -> mur, sinon -> objet.
+  const walls = [], objects = [];
+  for (const h of horiz) {
+    const nx = Math.cos(h.az), ny = Math.sin(h.az);
+    let beyond = 0;
+    for (const o of horiz) if (o !== h && nx * o.p[0] + ny * o.p[1] > h.range + 0.3) beyond++;
+    (beyond === 0 ? walls : objects).push(h);
   }
   const maxBox = Math.max(4, ...walls.map((w) => w.range)) * 2;
-  return { walls, vertical, height: estimateHeight(vertical), footprint: footprint(walls, { maxBox }) };
+  const fp = footprint(walls, { maxBox });
+  // on ne garde comme objets que ceux réellement À L'INTÉRIEUR du plan reconstruit
+  const inside = fp.closed ? objects.filter((o) => pointInPoly(o.p, fp.polygon)) : objects;
+  return { walls, objects: inside, vertical, height: estimateHeight(vertical), footprint: fp };
+}
+function pointInPoly(pt, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (((yi > pt[1]) !== (yj > pt[1])) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
 }
 
 // Sol + plafond : leurs deux distances s'additionnent = hauteur sous plafond.
@@ -180,3 +202,70 @@ function clipHalfPlane(poly, nx, ny, d) {
   return out;
 }
 function polyArea(p) { let s = 0; for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; s += x1 * y2 - x2 * y1; } return Math.abs(s) / 2; }
+
+// ============================================================================
+//  Suivi temps réel : personnes qui bougent, position (distance + angle) par ping
+// ============================================================================
+// Fond complexe lent par micro ; ce qui s'en écarte = mouvement. Les pics du
+// signal de mouvement donnent la distance, et leur décalage entre micros l'angle.
+export class MultiMicTracker {
+  constructor(micGeom, fs, { rMin = 0.6, maxRange = 6, alpha = 0.06, sepM = 0.4, maxT = 5 } = {}) {
+    Object.assign(this, { micGeom, fs, rMin, maxRange, alpha, sepM, maxT });
+    this.bg = null; this.tracks = []; this.nextId = 1;
+  }
+  // irs : RI complexes par micro (impulseResponses, référence commune). -> cibles + pistes.
+  push(irs) {
+    const M = irs.length, L = irs[0].zr.length;
+    if (!this.bg) { this.bg = irs.map((ir) => ({ r: Float32Array.from(ir.zr), i: Float32Array.from(ir.zi) })); return { targets: [], tracks: [] }; }
+    // mouvement complexe par micro + magnitude moyenne
+    const mo = irs.map((ir, m) => { const a = new Float32Array(L); for (let k = 0; k < L; k++) a[k] = Math.hypot(ir.zr[k] - this.bg[m].r[k], ir.zi[k] - this.bg[m].i[k]); return a; });
+    const mean = new Float32Array(L); for (let k = 0; k < L; k++) { let s = 0; for (let m = 0; m < M; m++) s += mo[m][k]; mean[k] = s / M; }
+    // détection des pics de mouvement
+    const i0 = metersToBin(this.rMin, fs(this)), w = metersToBin(this.sepM, fs(this)), fss = this.fs;
+    const sorted = Array.from(mean.subarray(i0)).sort((a, b) => a - b), med = sorted[sorted.length >> 1] || 1e-9, thr = Math.max(5 * med, 2e-3);
+    const peaks = [];
+    for (let k = i0; k < L; k++) { if (mean[k] < thr) continue; let top = true; for (let j = Math.max(i0, k - w); j <= Math.min(L - 1, k + w); j++) if (mean[j] > mean[k]) { top = false; break; } if (top) peaks.push({ bin: k, strength: mean[k] / med }); }
+    peaks.sort((a, b) => b.strength - a.strength);
+    let targets = [];
+    for (const pk of peaks.slice(0, this.maxT)) {
+      const d = doaFromArrays(mo, this.micGeom, pk.bin, fss);
+      const range = binToMeters(pk.bin, fss), az = d ? d.az : 0;
+      targets.push({ range, az, horiz: d ? d.horiz : 0, ambiguous: d ? d.ambiguous : true, strength: pk.strength, x: range * Math.cos(az), y: range * Math.sin(az) });
+    }
+    // une personne peut donner 2 pics voisins : on fusionne les cibles proches (< 0,6 m).
+    const merged = [];
+    for (const t of targets) { if (!merged.some((o) => Math.hypot(o.x - t.x, o.y - t.y) < 0.6)) merged.push(t); }
+    targets = merged;
+    // mise à jour du fond (lent)
+    for (let m = 0; m < M; m++) for (let k = 0; k < L; k++) { this.bg[m].r[k] += this.alpha * (irs[m].zr[k] - this.bg[m].r[k]); this.bg[m].i[k] += this.alpha * (irs[m].zi[k] - this.bg[m].i[k]); }
+    this.associate(targets);
+    return { targets, tracks: this.tracks };
+  }
+  // association plus proche voisin -> pistes persistantes avec lissage et traînée
+  associate(targets) {
+    for (const t of this.tracks) t.seen = false;
+    for (const tg of targets) {
+      const x = tg.range * Math.cos(tg.az), y = tg.range * Math.sin(tg.az);
+      let best = null, bd = 0.8;
+      for (const tr of this.tracks) if (!tr.seen) { const d = Math.hypot(tr.x - x, tr.y - y); if (d < bd) { bd = d; best = tr; } }
+      if (best) { best.x += 0.5 * (x - best.x); best.y += 0.5 * (y - best.y); best.seen = true; best.miss = 0; best.hits++; best.trail.push([best.x, best.y]); if (best.trail.length > 25) best.trail.shift(); }
+      else this.tracks.push({ id: this.nextId++, x, y, seen: true, miss: 0, hits: 1, trail: [[x, y]] });
+    }
+    for (const tr of this.tracks) if (!tr.seen) tr.miss++;
+    this.tracks = this.tracks.filter((tr) => tr.miss < 8);
+    // fusionne deux pistes qui se sont collées (garde la plus ancienne/sûre)
+    for (let i = 0; i < this.tracks.length; i++) for (let j = this.tracks.length - 1; j > i; j--) {
+      const a = this.tracks[i], b = this.tracks[j];
+      if (Math.hypot(a.x - b.x, a.y - b.y) < 0.5) { a.hits = Math.max(a.hits, b.hits); this.tracks.splice(j, 1); }
+    }
+  }
+}
+const fs = (self) => self.fs;
+// DOA à un bin donné à partir d'un tableau-par-micro (mouvement ou enveloppe).
+function doaFromArrays(arrs, micGeom, bin, fss, win = 0.08) {
+  const L = arrs[0].length, half = Math.max(2, metersToBin(win, fss));
+  const pos = arrs.map((a) => subBinPeak(a, bin, half, L));
+  const tdoas = [];
+  for (let i = 0; i < micGeom.length; i++) for (let j = i + 1; j < micGeom.length; j++) tdoas.push({ i, j, tau: (pos[i] - pos[j]) / fss });
+  return doaFromTdoas(micGeom, tdoas);
+}
